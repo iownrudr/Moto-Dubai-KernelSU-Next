@@ -1,5 +1,4 @@
-
-name: Motorola Dubai KernelSU Next Build
+name: Motorola Dubai KernelSU Next Legacy Build
 
 on:
   workflow_dispatch:
@@ -48,14 +47,18 @@ jobs:
           clang --version
           ld.lld --version
 
-      - name: Integrate KernelSU Next v3.4.2
+      - name: Integrate latest KernelSU Next Legacy
         run: |
           cd kernel
           curl -fL --retry 3 \
-            https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/v3.4.2/kernel/setup.sh \
+            https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh \
             -o ksu-setup.sh
-          bash ksu-setup.sh v3.4.2
-          test "$(git -C KernelSU-Next describe --tags --exact-match)" = "v3.4.2"
+
+          bash ksu-setup.sh legacy
+
+          git -C KernelSU-Next log -1
+          git -C KernelSU-Next rev-parse HEAD
+          git -C KernelSU-Next describe --tags --always
           cat drivers/kernelsu/Kconfig
 
       - name: Prepare stock configuration
@@ -63,19 +66,23 @@ jobs:
           mkdir -p kernel/out
           cp stock-kernel-config.txt kernel/out/.config
           cd kernel
+
           scripts/config --file out/.config --enable KSU
+
           make O=out ARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             olddefconfig
+
           grep -E '^CONFIG_KSU' out/.config
           grep -qx 'CONFIG_KSU=y' out/.config
 
-      - name: Compile KernelSU Next kernel
+      - name: Compile KernelSU Next Legacy kernel
         run: |
           set -o pipefail
           cd kernel
+
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang LLVM=1 LLVM_IAS=1 \
             CROSS_COMPILE=aarch64-linux-gnu- \
@@ -87,12 +94,12 @@ jobs:
           ls -lh kernel/out/arch/arm64/boot/Image
           sha256sum kernel/out/arch/arm64/boot/Image
           grep -E '^CONFIG_KSU' kernel/out/.config
-          grep -i 'ksu_' kernel/out/System.map | head -n 30
+          grep -i 'ksu_' kernel/out/System.map | sed -n '1,30p'
 
       - name: Upload kernel
         uses: actions/upload-artifact@v4
         with:
-          name: Dubai-KernelSU-Next-v3.4.2
+          name: Dubai-KernelSU-Next-Legacy
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
