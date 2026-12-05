@@ -1,0 +1,43 @@
+name: Motorola Dubai Kernel Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Download official Motorola source
+        run: |
+          git clone --depth=1 \
+            --branch MMI-U1RDS34.80-40-5-6 \
+            --single-branch \
+            https://github.com/MotorolaMobilityLLC/kernel-msm.git kernel
+
+      - name: Verify kernel version
+        run: |
+          cd kernel
+          head -n 6 Makefile
+          git log -1 --oneline
+
+      - name: Find Dubai configurations
+        run: |
+          cd kernel
+          find arch/arm64/configs -type f | grep -Ei 'dubai|lahaina|yupik|moto|gki'
+
+      - name: Find build configurations
+        run: |
+          cd kernel
+          find . -name 'build.config*'
+          grep -nEi 'clang|defconfig' build.config* || true
+
+      - name: Check available resources
+        run: |
+          df -h
+          free -h
+          nproc
