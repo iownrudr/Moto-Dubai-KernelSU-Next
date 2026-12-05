@@ -7,37 +7,84 @@ permissions:
   contents: read
 
 jobs:
-  prepare:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
 
     steps:
-      - name: Download official Motorola source
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison flex build-essential \
+            libssl-dev libelf-dev \
+            libncurses-dev dwarves \
+            gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi \
+            libtinfo5 lz4 cpio rsync
+
+      - name: Download Motorola kernel
         run: |
           git clone --depth=1 \
             --branch MMI-U1RDS34.80-40-5-6 \
             --single-branch \
             https://github.com/MotorolaMobilityLLC/kernel-msm.git kernel
 
-      - name: Verify kernel version
+      - name: Download original Clang
+        run: |
+          mkdir -p clang
+          curl -fL --retry 3 \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/android-11.0.0_r48/clang-r383902b1.tar.gz" \
+            -o clang.tar.gz
+          tar -xzf clang.tar.gz -C clang
+          echo "$PWD/clang/bin" >> "$GITHUB_PATH"
+
+      - name: Verify compiler
+        run: |
+          clang --version
+          ld.lld --version
+
+      - name: Prepare stock configuration
+        run: |
+          mkdir -p kernel/out
+          cp stock-kernel-config.txt kernel/out/.config
+          cd kernel
+          make O=out ARCH=arm64 \
+            CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            olddefconfig
+
+      - name: Compile kernel
         run: |
           cd kernel
-          head -n 6 Makefile
-          git log -1 --oneline
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image 2>&1 | tee build.log
 
-      - name: Find Dubai configurations
+      - name: Verify output
         run: |
-          cd kernel
-          find arch/arm64/configs -type f | grep -Ei 'dubai|lahaina|yupik|moto|gki'
+          ls -lh kernel/out/arch/arm64/boot/Image
+          sha256sum kernel/out/arch/arm64/boot/Image
 
-      - name: Find build configurations
-        run: |
-          cd kernel
-          find . -name 'build.config*'
-          grep -nEi 'clang|defconfig' build.config* || true
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dubai-Stock-Kernel-5.4.274
+          path: |
+            kernel/out/arch/arm64/boot/Image
+            kernel/out/.config
+            kernel/out/Module.symvers
+          include-hidden-files: true
 
-      - name: Check available resources
-        run: |
-          df -h
-          free -h
-          nproc
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Logs
+          path: kernel/build.log
