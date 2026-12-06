@@ -51,6 +51,7 @@ jobs:
       - name: Integrate latest KernelSU Next Legacy
         run: |
           cd kernel
+
           curl -fL --retry 3 \
             https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh \
             -o ksu-setup.sh
@@ -112,7 +113,8 @@ jobs:
           }
           """
 
-          p.write_text(s + "\n" + patch + "\n")
+          p.write_text(s.rstrip() + "\n\n" + patch.strip() + "\n")
+
           print("path_umount backport added successfully")
           PY
 
