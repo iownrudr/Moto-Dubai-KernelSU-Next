@@ -1,3 +1,4 @@
+
 name: Motorola Dubai KernelSU Next Legacy Build
 
 on:
@@ -61,6 +62,63 @@ jobs:
           git -C KernelSU-Next describe --tags --always
           cat drivers/kernelsu/Kconfig
 
+      - name: Backport path_umount
+        run: |
+          cd kernel
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("fs/namespace.c")
+          s = p.read_text()
+
+          if re.search(r"\bint\s+path_umount\s*\([^;{}]*\)\s*\{", s):
+              print("path_umount already present")
+              raise SystemExit(0)
+
+          patch = """
+          int path_umount(struct path *path, int flags)
+          {
+              struct mount *mnt = real_mount(path->mnt);
+              int ret = -EINVAL;
+
+              if (flags & ~(MNT_FORCE | MNT_DETACH |
+                            MNT_EXPIRE | UMOUNT_NOFOLLOW))
+                  goto out;
+
+              ret = -EPERM;
+              if (!may_mount())
+                  goto out;
+
+              ret = -EINVAL;
+              if (path->dentry != path->mnt->mnt_root)
+                  goto out;
+              if (!check_mnt(mnt))
+                  goto out;
+              if (mnt->mnt.mnt_flags & MNT_LOCKED)
+                  goto out;
+
+              ret = -EPERM;
+              if ((flags & MNT_FORCE) && !capable(CAP_SYS_ADMIN))
+                  goto out;
+
+              ret = do_umount(mnt, flags);
+
+          out:
+              dput(path->dentry);
+              mntput_no_expire(mnt);
+              return ret;
+          }
+          """
+
+          p.write_text(s + "\n" + patch + "\n")
+          print("path_umount backport added successfully")
+          PY
+
+          git diff --check
+          git diff --stat
+
       - name: Prepare stock configuration
         run: |
           mkdir -p kernel/out
@@ -95,6 +153,7 @@ jobs:
           sha256sum kernel/out/arch/arm64/boot/Image
           grep -E '^CONFIG_KSU' kernel/out/.config
           grep -i 'ksu_' kernel/out/System.map | sed -n '1,30p'
+          grep -w 'path_umount' kernel/out/System.map
 
       - name: Upload kernel
         uses: actions/upload-artifact@v4
