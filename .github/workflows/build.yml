@@ -1,5 +1,4 @@
-
-name: Motorola Dubai KernelSU Next Legacy Build
+name: Motorola Dubai KernelSU Next v3.4.0 Legacy
 
 on:
   workflow_dispatch:
@@ -27,7 +26,7 @@ jobs:
             gcc-arm-linux-gnueabi \
             libtinfo5 lz4 cpio rsync
 
-      - name: Download Motorola kernel
+      - name: Download Motorola stock kernel
         run: |
           git clone --depth=1 \
             --branch MMI-U1RDS34.80-40-5-6 \
@@ -48,83 +47,27 @@ jobs:
           clang --version
           ld.lld --version
 
-      - name: Integrate latest KernelSU Next Legacy
+      - name: Integrate KernelSU Next v3.4.0 Legacy
         run: |
           cd kernel
-
           curl -fL --retry 3 \
-            https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh \
+            https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh \
             -o ksu-setup.sh
-
-          bash ksu-setup.sh legacy
+          bash ksu-setup.sh v3.4.0-legacy
 
           git -C KernelSU-Next log -1
           git -C KernelSU-Next rev-parse HEAD
           git -C KernelSU-Next describe --tags --always
+
+          test "$(git -C KernelSU-Next describe --tags --exact-match)" = "v3.4.0-legacy"
+
           cat drivers/kernelsu/Kconfig
-
-      - name: Backport path_umount
-        run: |
-          cd kernel
-
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          p = Path("fs/namespace.c")
-          s = p.read_text()
-
-          if re.search(r"\bint\s+path_umount\s*\([^;{}]*\)\s*\{", s):
-              print("path_umount already present")
-              raise SystemExit(0)
-
-          patch = """
-          int path_umount(struct path *path, int flags)
-          {
-              struct mount *mnt = real_mount(path->mnt);
-              int ret = -EINVAL;
-
-              if (flags & ~(MNT_FORCE | MNT_DETACH |
-                            MNT_EXPIRE | UMOUNT_NOFOLLOW))
-                  goto out;
-
-              ret = -EPERM;
-              if (!may_mount())
-                  goto out;
-
-              ret = -EINVAL;
-              if (path->dentry != path->mnt->mnt_root)
-                  goto out;
-              if (!check_mnt(mnt))
-                  goto out;
-              if (mnt->mnt.mnt_flags & MNT_LOCKED)
-                  goto out;
-
-              ret = -EPERM;
-              if ((flags & MNT_FORCE) && !capable(CAP_SYS_ADMIN))
-                  goto out;
-
-              ret = do_umount(mnt, flags);
-
-          out:
-              dput(path->dentry);
-              mntput_no_expire(mnt);
-              return ret;
-          }
-          """
-
-          p.write_text(s.rstrip() + "\n\n" + patch.strip() + "\n")
-
-          print("path_umount backport added successfully")
-          PY
-
-          git diff --check
-          git diff --stat
 
       - name: Prepare stock configuration
         run: |
           mkdir -p kernel/out
           cp stock-kernel-config.txt kernel/out/.config
+
           cd kernel
 
           scripts/config --file out/.config --enable KSU
@@ -138,7 +81,7 @@ jobs:
           grep -E '^CONFIG_KSU' out/.config
           grep -qx 'CONFIG_KSU=y' out/.config
 
-      - name: Compile KernelSU Next Legacy kernel
+      - name: Compile KernelSU Next Legacy
         run: |
           set -o pipefail
           cd kernel
@@ -149,24 +92,27 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             Image 2>&1 | tee build.log
 
-      - name: Verify output
+      - name: Verify compiled kernel
         run: |
           ls -lh kernel/out/arch/arm64/boot/Image
           sha256sum kernel/out/arch/arm64/boot/Image
           grep -E '^CONFIG_KSU' kernel/out/.config
-          grep -i 'ksu_' kernel/out/System.map | sed -n '1,30p'
-          grep -w 'path_umount' kernel/out/System.map
+          grep -i 'ksu_' kernel/out/System.map > ksu-symbols.txt
+          head -n 30 ksu-symbols.txt
+          test -s ksu-symbols.txt
 
-      - name: Upload kernel
+      - name: Upload compiled kernel
         uses: actions/upload-artifact@v4
         with:
-          name: Dubai-KernelSU-Next-Legacy
+          name: Dubai-KernelSU-Next-v3.4.0-Legacy
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
             kernel/out/Module.symvers
             kernel/out/System.map
+            ksu-symbols.txt
           include-hidden-files: true
+          if-no-files-found: error
 
       - name: Upload build logs
         if: always()
