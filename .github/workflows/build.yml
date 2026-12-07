@@ -1,4 +1,4 @@
-name: Motorola Dubai KernelSU Next v3.4.0 Legacy
+name: Motorola Dubai KernelSU Next Latest Legacy
 
 on:
   workflow_dispatch:
@@ -47,19 +47,19 @@ jobs:
           clang --version
           ld.lld --version
 
-      - name: Integrate KernelSU Next v3.4.0 Legacy
+      - name: Integrate latest KernelSU Next Legacy
         run: |
+          set -o pipefail
           cd kernel
-          curl -fL --retry 3 \
-            https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh \
-            -o ksu-setup.sh
-          bash ksu-setup.sh v3.4.0-legacy
+
+          curl -fLSs --retry 3 \
+            "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" \
+            | bash -s legacy
 
           git -C KernelSU-Next log -1
           git -C KernelSU-Next rev-parse HEAD
+          git -C KernelSU-Next branch --show-current
           git -C KernelSU-Next describe --tags --always
-
-          test "$(git -C KernelSU-Next describe --tags --exact-match)" = "v3.4.0-legacy"
 
           cat drivers/kernelsu/Kconfig
 
@@ -81,6 +81,12 @@ jobs:
           grep -E '^CONFIG_KSU' out/.config
           grep -qx 'CONFIG_KSU=y' out/.config
 
+      - name: Check path_umount before compilation
+        run: |
+          cd kernel
+          grep -n 'path_umount' fs/namespace.c || true
+          grep -R -n 'path_umount' drivers/kernelsu/ || true
+
       - name: Compile KernelSU Next Legacy
         run: |
           set -o pipefail
@@ -96,7 +102,9 @@ jobs:
         run: |
           ls -lh kernel/out/arch/arm64/boot/Image
           sha256sum kernel/out/arch/arm64/boot/Image
+
           grep -E '^CONFIG_KSU' kernel/out/.config
+
           grep -i 'ksu_' kernel/out/System.map > ksu-symbols.txt
           head -n 30 ksu-symbols.txt
           test -s ksu-symbols.txt
@@ -104,7 +112,7 @@ jobs:
       - name: Upload compiled kernel
         uses: actions/upload-artifact@v4
         with:
-          name: Dubai-KernelSU-Next-v3.4.0-Legacy
+          name: Dubai-KernelSU-Next-Latest-Legacy
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
