@@ -1,4 +1,4 @@
-name: Motorola Dubai KernelSU Next Latest Legacy
+name: Motorola Dubai KernelSU Next v3.3.0
 
 on:
   workflow_dispatch:
@@ -47,19 +47,20 @@ jobs:
           clang --version
           ld.lld --version
 
-      - name: Integrate latest KernelSU Next Legacy
+      - name: Integrate KernelSU Next v3.3.0
         run: |
           set -o pipefail
           cd kernel
 
           curl -fLSs --retry 3 \
             "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" \
-            | bash -s legacy
+            | bash -s v3.3.0
 
           git -C KernelSU-Next log -1
           git -C KernelSU-Next rev-parse HEAD
-          git -C KernelSU-Next branch --show-current
           git -C KernelSU-Next describe --tags --always
+
+          test "$(git -C KernelSU-Next describe --tags --exact-match)" = "v3.3.0"
 
           cat drivers/kernelsu/Kconfig
 
@@ -81,13 +82,18 @@ jobs:
           grep -E '^CONFIG_KSU' out/.config
           grep -qx 'CONFIG_KSU=y' out/.config
 
-      - name: Check path_umount before compilation
+      - name: Check kernel compatibility
         run: |
           cd kernel
+
+          echo "Checking path_umount:"
           grep -n 'path_umount' fs/namespace.c || true
           grep -R -n 'path_umount' drivers/kernelsu/ || true
 
-      - name: Compile KernelSU Next Legacy
+          echo "Checking KernelSU configuration:"
+          grep -E '^CONFIG_KSU|^CONFIG_KPROBES|^CONFIG_KALLSYMS|^CONFIG_MODVERSIONS' out/.config || true
+
+      - name: Compile KernelSU Next v3.3.0
         run: |
           set -o pipefail
           cd kernel
@@ -112,7 +118,7 @@ jobs:
       - name: Upload compiled kernel
         uses: actions/upload-artifact@v4
         with:
-          name: Dubai-KernelSU-Next-Latest-Legacy
+          name: Dubai-KernelSU-Next-v3.3.0
           path: |
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
@@ -128,3 +134,4 @@ jobs:
         with:
           name: Build-Logs
           path: kernel/build.log
+          if-no-files-found: warn
