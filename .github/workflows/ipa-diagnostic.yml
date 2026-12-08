@@ -1,0 +1,71 @@
+name: Motorola IPA GSI Diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Motorola source
+        run: |
+          git clone --depth=1 \
+            --branch MMI-U1RDS34.80-40-5-6 \
+            https://github.com/MotorolaMobilityLLC/kernel-msm.git \
+            kernel
+
+      - name: Inspect driver source
+        run: |
+          mkdir -p diagnostic
+
+          cd kernel
+
+          git log -1 > ../diagnostic/source-version.txt
+
+          find drivers -iname '*ipa*' \
+            -o -iname '*gsi*' \
+            -o -iname '*rmnet*' \
+            > ../diagnostic/driver-files.txt
+
+          git grep -n -i -E \
+            'IPA3|ipam|gsim|rmnet_ipa|ipa_fmwk' \
+            -- '*Makefile*' '*Kconfig*' '*Kbuild*' \
+            > ../diagnostic/build-rules.txt || true
+
+          git grep -n -E \
+            'ipa3_init|ipa3_probe|gsi_init|gsi_probe|rmnet_ipa_init' \
+            -- drivers \
+            > ../diagnostic/driver-symbols.txt || true
+
+          cp scripts/gki/envsetup.sh \
+            ../diagnostic/envsetup.txt
+
+          cp scripts/gki/generate_defconfig.sh \
+            ../diagnostic/generate-defconfig.txt
+
+          git grep -n -i -E \
+            'ipa|rmnet|gsi' \
+            -- arch/arm64/configs \
+            > ../diagnostic/config-options.txt || true
+
+      - name: Display results
+        run: |
+          cat diagnostic/driver-files.txt
+          cat diagnostic/build-rules.txt
+          cat diagnostic/driver-symbols.txt
+          cat diagnostic/envsetup.txt
+
+      - name: Upload diagnostic files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motorola-IPA-GSI-Diagnostic
+          path: diagnostic/
