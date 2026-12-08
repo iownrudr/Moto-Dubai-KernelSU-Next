@@ -34,12 +34,7 @@ jobs:
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
             "$DIR"
 
-          ls -lh "$DIR/bin"
-
-          test -x "$DIR/bin/aarch64-linux-android-gcc" || {
-            echo "::error::ARM64 GCC executable missing"
-            exit 1
-          }
+          test -x "$DIR/bin/aarch64-linux-android-gcc"
 
           "$DIR/bin/aarch64-linux-android-gcc" --version
 
@@ -52,12 +47,7 @@ jobs:
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
             "$DIR"
 
-          ls -lh "$DIR/bin"
-
-          test -x "$DIR/bin/x86_64-linux-gcc" || {
-            echo "::error::Host GCC executable missing"
-            exit 1
-          }
+          test -x "$DIR/bin/x86_64-linux-gcc"
 
           "$DIR/bin/x86_64-linux-gcc" --version
 
@@ -99,38 +89,90 @@ jobs:
 
           "$DIR/bin/ld.lld" --version
 
-      - name: Verify Motorola build files
+      - name: Verify Motorola build scripts
         run: |
           cd kernel/msm-5.4
 
+          echo "===== SOURCE COMMIT ====="
           git log -1
 
+          echo "===== KERNEL VERSION ====="
           head -n 6 Makefile
 
+          echo "===== GKI SCRIPTS ====="
           ls -lh scripts/gki/
 
           test -f scripts/gki/envsetup.sh
-          test -f scripts/gki/generate_defconfig.sh
-          test -f arch/arm64/configs/vendor/lahaina-qgki_defconfig
 
-          echo "Dubai configurations:"
+          test -f scripts/gki/generate_defconfig.sh
+
+      - name: Find Motorola defconfig files
+        run: |
+          cd kernel/msm-5.4
+
+          echo "===== LAHAINA CONFIGS ====="
+          find arch/arm64/configs -iname '*lahaina*'
+
+          echo "===== DUBAI CONFIGS ====="
           find arch/arm64/configs -iname '*dubai*'
 
-          echo "Checking path_umount:"
-          grep -n path_umount fs/namespace.c || true
+          echo "===== QGKI CONFIGS ====="
+          find arch/arm64/configs -iname '*qgki*'
 
-          echo "Environment setup:"
+          echo "===== GKI CONFIGS ====="
+          find arch/arm64/configs -iname '*gki*'
+
+          echo "===== VENDOR CONFIG DIRECTORY ====="
+          ls -lah arch/arm64/configs/vendor/ || true
+
+          echo "===== BUILD CONFIG FILES ====="
+          find . -maxdepth 3 -name 'build.config*'
+
+      - name: Inspect Motorola build instructions
+        run: |
+          cd kernel/msm-5.4
+
+          echo "===== ENVSETUP SCRIPT ====="
           cat scripts/gki/envsetup.sh
 
-          echo "Defconfig generation:"
+          echo "===== GENERATE DEFCONFIG SCRIPT ====="
           cat scripts/gki/generate_defconfig.sh
+
+          echo "===== MOTOROLA CONFIG SCRIPT ====="
+          cat scripts/gki/fragment_motoconfig.sh
+
+          echo "===== PATH UMOUNT ====="
+          grep -n path_umount fs/namespace.c || true
+
+      - name: Save diagnostic report
+        run: |
+          mkdir -p diagnostics
+
+          cd kernel/msm-5.4
+
+          git rev-parse HEAD > ../../diagnostics/source-commit.txt
+
+          find arch/arm64/configs -type f \
+            > ../../diagnostics/config-files.txt
+
+          find . -maxdepth 3 -name 'build.config*' \
+            > ../../diagnostics/build-configs.txt
+
+          cp scripts/gki/*.sh ../../diagnostics/
+
+      - name: Upload diagnostic report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motorola-Build-Diagnostics
+          path: diagnostics/
 
       - name: Preparation complete
         run: |
           echo "========================================"
-          echo "All toolchains verified successfully"
-          echo "Motorola kernel source verified"
-          echo "Ready for stock kernel compilation"
+          echo "All compiler checks completed"
+          echo "Motorola source downloaded"
+          echo "Configuration discovery completed"
+          echo "Review diagnostics before compilation"
           echo "========================================"
 
           df -h
