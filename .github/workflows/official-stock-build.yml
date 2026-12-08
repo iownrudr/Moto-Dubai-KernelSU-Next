@@ -1,0 +1,111 @@
+name: Motorola Dubai Official Build Preparation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison flex build-essential \
+            libssl-dev libelf-dev \
+            libncurses-dev dwarves \
+            libtinfo5 lz4 cpio rsync \
+            device-tree-compiler
+
+      - name: Download official kernel source
+        run: |
+          mkdir -p kernel
+
+          git clone --depth=1 \
+            --branch MMI-U1RDS34.80-40-5-6 \
+            https://github.com/MotorolaMobilityLLC/kernel-msm.git \
+            kernel/msm-5.4
+
+      - name: Download official Clang
+        run: |
+          mkdir -p prebuilts/clang/host/linux-x86/clang-r383902b1
+
+          curl -fL --retry 3 \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/android-11.0.0_r48/clang-r383902b1.tar.gz" \
+            -o clang.tar.gz
+
+          tar -xzf clang.tar.gz \
+            -C prebuilts/clang/host/linux-x86/clang-r383902b1
+
+      - name: Download ARM64 GCC 4.9
+        run: |
+          mkdir -p prebuilts/gcc/linux-x86/aarch64
+
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
+            prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
+
+      - name: Download ARM GCC 4.8
+        run: |
+          mkdir -p prebuilts/gcc/linux-x86/arm
+
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8 \
+            prebuilts/gcc/linux-x86/arm/arm-eabi-4.8
+
+      - name: Download Host GCC 4.8
+        run: |
+          mkdir -p prebuilts/gcc/linux-x86/host
+
+          git clone --depth=1 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
+            prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
+
+      - name: Verify official toolchains
+        run: |
+          prebuilts/clang/host/linux-x86/clang-r383902b1/bin/clang --version
+
+          prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android-gcc --version
+
+          prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin/arm-eabi-gcc --version
+
+      - name: Verify Motorola build files
+        run: |
+          cd kernel/msm-5.4
+
+          git log -1
+
+          head -n 6 Makefile
+
+          ls -lh scripts/gki/
+
+          test -f scripts/gki/envsetup.sh
+
+          test -f scripts/gki/generate_defconfig.sh
+
+          test -f arch/arm64/configs/vendor/lahaina-qgki_defconfig
+
+          find arch/arm64/configs -iname '*dubai*'
+
+          echo "Checking path_umount"
+
+          grep -n path_umount fs/namespace.c || true
+
+          echo "Checking available build configuration"
+
+          cat scripts/gki/envsetup.sh
+
+          cat scripts/gki/generate_defconfig.sh
+
+      - name: Preparation complete
+        run: |
+          echo "Motorola source and toolchain verification completed"
+          df -h
