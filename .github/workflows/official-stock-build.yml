@@ -25,6 +25,55 @@ jobs:
             libtinfo5 lz4 cpio rsync \
             device-tree-compiler
 
+      - name: Download ARM64 GCC 4.9
+        run: |
+          DIR=prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
+
+          git clone --depth=1 \
+            --branch android-10.0.0_r47 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
+            "$DIR"
+
+          ls -lh "$DIR/bin"
+
+          test -x "$DIR/bin/aarch64-linux-android-gcc" || {
+            echo "::error::ARM64 GCC executable missing"
+            exit 1
+          }
+
+          "$DIR/bin/aarch64-linux-android-gcc" --version
+
+      - name: Download Host GCC 4.8
+        run: |
+          DIR=prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
+
+          git clone --depth=1 \
+            --branch android-10.0.0_r47 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
+            "$DIR"
+
+          ls -lh "$DIR/bin"
+
+          test -x "$DIR/bin/x86_64-linux-gcc" || {
+            echo "::error::Host GCC executable missing"
+            exit 1
+          }
+
+          "$DIR/bin/x86_64-linux-gcc" --version
+
+      - name: Download ARM GCC 4.8
+        run: |
+          DIR=prebuilts/gcc/linux-x86/arm/arm-eabi-4.8
+
+          git clone --depth=1 \
+            --branch android-7.1.2_r39 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8 \
+            "$DIR"
+
+          test -x "$DIR/bin/arm-eabi-gcc"
+
+          "$DIR/bin/arm-eabi-gcc" --version
+
       - name: Download official kernel source
         run: |
           mkdir -p kernel
@@ -36,88 +85,28 @@ jobs:
 
       - name: Download official Clang
         run: |
-          mkdir -p prebuilts/clang/host/linux-x86/clang-r383902b1
+          DIR=prebuilts/clang/host/linux-x86/clang-r383902b1
+
+          mkdir -p "$DIR"
 
           curl -fL --retry 3 \
             "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/android-11.0.0_r48/clang-r383902b1.tar.gz" \
             -o clang.tar.gz
 
-          tar -xzf clang.tar.gz \
-            -C prebuilts/clang/host/linux-x86/clang-r383902b1
+          tar -xzf clang.tar.gz -C "$DIR"
 
-      - name: Download ARM64 GCC 4.9
-        run: |
-          mkdir -p prebuilts/gcc/linux-x86/aarch64
+          "$DIR/bin/clang" --version
 
-          git clone --depth=1 \
-            --branch android-11.0.0_r48 \
-            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
-            prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
-
-      - name: Download ARM GCC 4.8
-        run: |
-          mkdir -p prebuilts/gcc/linux-x86/arm
-
-          git clone --depth=1 \
-            --branch android-7.1.2_r39 \
-            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8 \
-            prebuilts/gcc/linux-x86/arm/arm-eabi-4.8
-
-      - name: Download Host GCC 4.8
-        run: |
-          mkdir -p prebuilts/gcc/linux-x86/host
-
-          git clone --depth=1 \
-            --branch android-11.0.0_r48 \
-            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
-            prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
-
-      - name: Inspect downloaded toolchains
-        run: |
-          echo "Available GCC executables:"
-          find prebuilts/gcc -name '*gcc*' | head -n 100
-
-          echo "Available compiler directories:"
-          find prebuilts/gcc -type d -name bin
-
-          echo "Disk usage:"
-          du -sh prebuilts/*
-
-      - name: Verify official toolchains
-        run: |
-          CLANG="$PWD/prebuilts/clang/host/linux-x86/clang-r383902b1/bin/clang"
-
-          GCC64="$PWD/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android-gcc"
-
-          GCC32="$PWD/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin/arm-eabi-gcc"
-
-          test -x "$CLANG"
-          test -x "$GCC64"
-          test -x "$GCC32"
-
-          "$CLANG" --version
-          "$GCC64" --version
-          "$GCC32" --version
-
-          HOST_GCC=$(find prebuilts/gcc/linux-x86/host \
-            -path '*/bin/*gcc' -executable -print -quit)
-
-          test -n "$HOST_GCC"
-          "$HOST_GCC" --version
-
-          echo "All toolchains verified successfully"
+          "$DIR/bin/ld.lld" --version
 
       - name: Verify Motorola build files
         run: |
           cd kernel/msm-5.4
 
-          echo "Kernel source commit:"
           git log -1
 
-          echo "Kernel version:"
           head -n 6 Makefile
 
-          echo "GKI scripts:"
           ls -lh scripts/gki/
 
           test -f scripts/gki/envsetup.sh
@@ -139,8 +128,8 @@ jobs:
       - name: Preparation complete
         run: |
           echo "========================================"
-          echo "Motorola official preparation successful"
-          echo "Kernel source and toolchains verified"
+          echo "All toolchains verified successfully"
+          echo "Motorola kernel source verified"
           echo "Ready for stock kernel compilation"
           echo "========================================"
 
