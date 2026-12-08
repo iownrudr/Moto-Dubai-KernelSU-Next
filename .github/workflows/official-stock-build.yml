@@ -28,7 +28,11 @@ jobs:
             libssl-dev libelf-dev \
             libncurses-dev dwarves \
             libtinfo5 lz4 cpio rsync \
-            device-tree-compiler python3
+            device-tree-compiler python3 \
+            libyaml-dev pkg-config
+
+          test -f /usr/include/yaml.h
+          pkg-config --modversion yaml-0.1
 
       - name: Download ARM64 GCC 4.9
         run: |
@@ -98,12 +102,9 @@ jobs:
 
           GCC32="$ROOT/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin"
 
-          HOST="$ROOT/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/bin"
-
           echo "$CLANG" >> "$GITHUB_PATH"
           echo "$GCC64" >> "$GITHUB_PATH"
           echo "$GCC32" >> "$GITHUB_PATH"
-          echo "$HOST" >> "$GITHUB_PATH"
 
           echo "CC=$CLANG/clang" >> "$GITHUB_ENV"
           echo "REAL_CC=$CLANG/clang" >> "$GITHUB_ENV"
@@ -115,9 +116,22 @@ jobs:
 
           echo "CLANG_TRIPLE=aarch64-linux-gnu-" >> "$GITHUB_ENV"
 
-          echo "HOSTCC=$HOST/x86_64-linux-gcc" >> "$GITHUB_ENV"
-          echo "HOSTLD=$HOST/x86_64-linux-ld" >> "$GITHUB_ENV"
-          echo "HOSTAR=$HOST/x86_64-linux-ar" >> "$GITHUB_ENV"
+          echo "HOSTCC=/usr/bin/gcc" >> "$GITHUB_ENV"
+          echo "HOSTCXX=/usr/bin/g++" >> "$GITHUB_ENV"
+          echo "HOSTLD=/usr/bin/ld" >> "$GITHUB_ENV"
+          echo "HOSTAR=/usr/bin/ar" >> "$GITHUB_ENV"
+
+      - name: Verify host YAML dependency
+        run: |
+          printf '#include <yaml.h>\nint main(void) { return yaml_get_version_string() == 0; }\n' \
+            > /tmp/yaml-test.c
+
+          "$HOSTCC" /tmp/yaml-test.c \
+            -lyaml -o /tmp/yaml-test
+
+          /tmp/yaml-test
+
+          echo "Host YAML compilation verified"
 
       - name: Verify Dubai configuration fragments
         run: |
@@ -149,8 +163,6 @@ jobs:
 
           test -s arch/arm64/configs/vendor/lahaina-qgki_defconfig
 
-          echo "Generated Dubai defconfig successfully"
-
       - name: Prepare kernel configuration
         run: |
           cd kernel/msm-5.4
@@ -163,6 +175,7 @@ jobs:
             REAL_CC="$REAL_CC" \
             LD="$LD" \
             HOSTCC="$HOSTCC" \
+            HOSTCXX="$HOSTCXX" \
             HOSTLD="$HOSTLD" \
             HOSTAR="$HOSTAR" \
             CROSS_COMPILE="$CROSS_COMPILE" \
@@ -171,8 +184,6 @@ jobs:
             vendor/lahaina-qgki_defconfig
 
           test -s out/.config
-
-          echo "Kernel configuration ready"
 
           grep -E '^CONFIG_(MODULES|MODVERSIONS|LOCALVERSION|SMP|PREEMPT)' \
             out/.config || true
@@ -208,6 +219,7 @@ jobs:
             REAL_CC="$REAL_CC" \
             LD="$LD" \
             HOSTCC="$HOSTCC" \
+            HOSTCXX="$HOSTCXX" \
             HOSTLD="$HOSTLD" \
             HOSTAR="$HOSTAR" \
             CROSS_COMPILE="$CROSS_COMPILE" \
