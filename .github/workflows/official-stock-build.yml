@@ -50,6 +50,7 @@ jobs:
           mkdir -p prebuilts/gcc/linux-x86/aarch64
 
           git clone --depth=1 \
+            --branch android-11.0.0_r48 \
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 \
             prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9
 
@@ -58,6 +59,7 @@ jobs:
           mkdir -p prebuilts/gcc/linux-x86/arm
 
           git clone --depth=1 \
+            --branch android-7.1.2_r39 \
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8 \
             prebuilts/gcc/linux-x86/arm/arm-eabi-4.8
 
@@ -66,46 +68,80 @@ jobs:
           mkdir -p prebuilts/gcc/linux-x86/host
 
           git clone --depth=1 \
+            --branch android-11.0.0_r48 \
             https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
             prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
 
+      - name: Inspect downloaded toolchains
+        run: |
+          echo "Available GCC executables:"
+          find prebuilts/gcc -name '*gcc*' | head -n 100
+
+          echo "Available compiler directories:"
+          find prebuilts/gcc -type d -name bin
+
+          echo "Disk usage:"
+          du -sh prebuilts/*
+
       - name: Verify official toolchains
         run: |
-          prebuilts/clang/host/linux-x86/clang-r383902b1/bin/clang --version
+          CLANG="$PWD/prebuilts/clang/host/linux-x86/clang-r383902b1/bin/clang"
 
-          prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android-gcc --version
+          GCC64="$PWD/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/bin/aarch64-linux-android-gcc"
 
-          prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin/arm-eabi-gcc --version
+          GCC32="$PWD/prebuilts/gcc/linux-x86/arm/arm-eabi-4.8/bin/arm-eabi-gcc"
+
+          test -x "$CLANG"
+          test -x "$GCC64"
+          test -x "$GCC32"
+
+          "$CLANG" --version
+          "$GCC64" --version
+          "$GCC32" --version
+
+          HOST_GCC=$(find prebuilts/gcc/linux-x86/host \
+            -path '*/bin/*gcc' -executable -print -quit)
+
+          test -n "$HOST_GCC"
+          "$HOST_GCC" --version
+
+          echo "All toolchains verified successfully"
 
       - name: Verify Motorola build files
         run: |
           cd kernel/msm-5.4
 
+          echo "Kernel source commit:"
           git log -1
 
+          echo "Kernel version:"
           head -n 6 Makefile
 
+          echo "GKI scripts:"
           ls -lh scripts/gki/
 
           test -f scripts/gki/envsetup.sh
-
           test -f scripts/gki/generate_defconfig.sh
-
           test -f arch/arm64/configs/vendor/lahaina-qgki_defconfig
 
+          echo "Dubai configurations:"
           find arch/arm64/configs -iname '*dubai*'
 
-          echo "Checking path_umount"
-
+          echo "Checking path_umount:"
           grep -n path_umount fs/namespace.c || true
 
-          echo "Checking available build configuration"
-
+          echo "Environment setup:"
           cat scripts/gki/envsetup.sh
 
+          echo "Defconfig generation:"
           cat scripts/gki/generate_defconfig.sh
 
       - name: Preparation complete
         run: |
-          echo "Motorola source and toolchain verification completed"
+          echo "========================================"
+          echo "Motorola official preparation successful"
+          echo "Kernel source and toolchains verified"
+          echo "Ready for stock kernel compilation"
+          echo "========================================"
+
           df -h
