@@ -1,4 +1,5 @@
-name: Motorola Dubai Official Stock Kernel Build
+
+name: Motorola Dubai Stock Kernel With DataIPA
 
 on:
   workflow_dispatch:
@@ -15,6 +16,7 @@ jobs:
       ARCH: arm64
       TARGET_PRODUCT: dubai_g
       TARGET_BUILD_VARIANT: user
+      TECHPACK: y
 
     steps:
       - name: Checkout repository
@@ -76,6 +78,69 @@ jobs:
             https://github.com/MotorolaMobilityLLC/kernel-msm.git \
             kernel/msm-5.4
 
+          test "$(git -C kernel/msm-5.4 rev-parse HEAD)" = \
+            "898d92130be0f388333634dd5c6eb11b070c4840"
+
+          echo "Official kernel commit verified"
+
+      - name: Download official DataIPA source
+        run: |
+          DIR=kernel/msm-5.4/techpack/dataipa
+
+          git clone --depth=1 \
+            --branch MMI-U1RDS34.80-40-5-6 \
+            https://github.com/MotorolaMobilityLLC/kernel-msm-techpack-dataipa.git \
+            "$DIR"
+
+          test "$(git -C "$DIR" rev-parse HEAD)" = \
+            "1a9601a29eae6d0e97bcbc3957d67eecf238e4d3"
+
+          test -f "$DIR/Makefile"
+          test -f "$DIR/config/dataipa.h"
+          test -f "$DIR/config/dataipa_QGKI.conf"
+          test -f "$DIR/drivers/platform/msm/gsi/gsi.c"
+          test -f "$DIR/drivers/platform/msm/ipa/ipa_v3/ipa.c"
+          test -f "$DIR/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c"
+
+          echo "Official DataIPA source verified"
+
+      - name: Verify Techpack integration
+        run: |
+          set -o pipefail
+
+          cd kernel/msm-5.4
+
+          {
+            echo "=== Kernel commit ==="
+            git rev-parse HEAD
+
+            echo "=== DataIPA commit ==="
+            git -C techpack/dataipa rev-parse HEAD
+
+            echo "=== Root Makefile ==="
+            grep -n 'drivers-y.*techpack/' Makefile
+
+            echo "=== Techpack Kbuild ==="
+            cat techpack/Kbuild
+
+            echo "=== DataIPA QGKI configuration ==="
+            cat techpack/dataipa/config/dataipa_QGKI.conf
+
+            echo "=== DataIPA Makefile ==="
+            cat techpack/dataipa/Makefile
+
+            echo "=== Techpack directories ==="
+            find techpack -maxdepth 1 -type d
+
+            grep -qx 'export CONFIG_GSI=y' \
+              techpack/dataipa/config/dataipa_QGKI.conf
+
+            grep -qx 'export CONFIG_RMNET_IPA3=y' \
+              techpack/dataipa/config/dataipa_QGKI.conf
+
+            echo "DataIPA integration verified"
+          } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-integration.log"
+
       - name: Download official Clang
         run: |
           DIR=prebuilts/clang/host/linux-x86/clang-r383902b1
@@ -111,7 +176,6 @@ jobs:
           echo "LD=$CLANG/ld.lld" >> "$GITHUB_ENV"
 
           echo "CROSS_COMPILE=$GCC64/aarch64-linux-android-" >> "$GITHUB_ENV"
-
           echo "CROSS_COMPILE_ARM32=$GCC32/arm-eabi-" >> "$GITHUB_ENV"
 
           echo "CLANG_TRIPLE=aarch64-linux-gnu-" >> "$GITHUB_ENV"
@@ -138,13 +202,9 @@ jobs:
           cd kernel/msm-5.4
 
           test -f arch/arm64/configs/gki_defconfig
-
           test -f arch/arm64/configs/vendor/lahaina_GKI.config
-
           test -f arch/arm64/configs/vendor/lahaina_QGKI.config
-
           test -f arch/arm64/configs/vendor/ext_config/moto-lahaina.config
-
           test -f arch/arm64/configs/vendor/ext_config/moto-lahaina-dubai.config
 
           echo "All required Dubai fragments found"
@@ -193,6 +253,32 @@ jobs:
             exit 1
           fi
 
+      - name: Verify IPA and QGKI configuration
+        run: |
+          set -o pipefail
+
+          cd kernel/msm-5.4
+
+          {
+            echo "=== Main kernel configuration ==="
+
+            grep -E '^CONFIG_(ARCH_QCOM|ARCH_LAHAINA|QGKI|IPA|GSI|RMNET|QRTR|USB_F_GSI|USB_CONFIGFS_F_GSI)' \
+              out/.config || true
+
+            for option in CONFIG_ARCH_QCOM CONFIG_ARCH_LAHAINA CONFIG_QGKI CONFIG_IPA3; do
+              if ! grep -qx "$option=y" out/.config; then
+                echo "::error::$option is not enabled"
+                exit 1
+              fi
+            done
+
+            echo "Required stock kernel configuration verified"
+
+            echo "=== DataIPA configuration ==="
+            cat techpack/dataipa/config/dataipa_QGKI.conf
+
+          } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-config.log"
+
       - name: Compare with original stock configuration
         run: |
           if [ -f stock-kernel-config.txt ]; then
@@ -207,7 +293,7 @@ jobs:
               > config-difference.txt
           fi
 
-      - name: Compile stock kernel and modules
+      - name: Compile stock kernel with DataIPA
         run: |
           set -o pipefail
 
@@ -215,6 +301,7 @@ jobs:
 
           make -j"$(nproc)" O=out \
             ARCH=arm64 \
+            TECHPACK=y \
             CC="$CC" \
             REAL_CC="$REAL_CC" \
             LD="$LD" \
@@ -227,6 +314,50 @@ jobs:
             CLANG_TRIPLE="$CLANG_TRIPLE" \
             Image modules \
             2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Verify compiled IPA GSI and RMNET drivers
+        run: |
+          set -o pipefail
+
+          cd kernel/msm-5.4
+
+          {
+            echo "=== Compiled DataIPA objects ==="
+
+            find out/techpack/dataipa -type f \
+              \( -name '*.o' -o -name '*.a' -o -name '*.ko' \)
+
+            test -s out/techpack/dataipa/drivers/platform/msm/gsi/gsi.o
+
+            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa.o
+
+            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.o
+
+            echo "=== Built-in kernel symbols ==="
+
+            test -s out/System.map
+
+            grep -Ei 'gsi_init|msm_gsi_probe|ipa3_init|ipa3_probe|ipa3_plat_drv|rmnet_ipa' \
+              out/System.map || true
+
+            echo "=== Verify GSI symbols ==="
+
+            grep -Eq '[[:space:]](gsi_init|msm_gsi_probe)([.][^[:space:]]*)?$' \
+              out/System.map
+
+            echo "=== Verify IPA symbols ==="
+
+            grep -Eq '[[:space:]]ipa3_init_q6_smem([.][^[:space:]]*)?$' \
+              out/System.map
+
+            echo "=== Verify RMNET symbols ==="
+
+            grep -Eq '[[:space:]][^[:space:]]*rmnet_ipa[^[:space:]]*$' \
+              out/System.map
+
+            echo "IPA/GSI/RMNET object and symbol checks passed"
+
+          } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-symbols.log"
 
       - name: Collect compiled files
         run: |
@@ -251,6 +382,16 @@ jobs:
           cp arch/arm64/configs/vendor/lahaina-qgki_defconfig \
             "$GITHUB_WORKSPACE/artifacts/"
 
+          cp techpack/dataipa/config/dataipa_QGKI.conf \
+            "$GITHUB_WORKSPACE/artifacts/"
+
+          {
+            echo "Kernel:"
+            git rev-parse HEAD
+            echo "DataIPA:"
+            git -C techpack/dataipa rev-parse HEAD
+          } > "$GITHUB_WORKSPACE/artifacts/source-commits.txt"
+
           cd out
 
           find . -name '*.ko' \
@@ -260,6 +401,9 @@ jobs:
           cd "$GITHUB_WORKSPACE"
 
           cp config-difference.txt artifacts/
+          cp ipa-integration.log artifacts/
+          cp ipa-config.log artifacts/
+          cp ipa-symbols.log artifacts/
 
           sha256sum artifacts/Image \
             > artifacts/sha256.txt
@@ -269,10 +413,10 @@ jobs:
           echo "Compiled modules:"
           find artifacts/modules -name '*.ko' | wc -l
 
-      - name: Upload stock kernel
+      - name: Upload stock kernel with DataIPA
         uses: actions/upload-artifact@v4
         with:
-          name: Motorola-Dubai-Official-Stock-Kernel
+          name: Motorola-Dubai-Stock-Kernel-DataIPA
           path: artifacts/
           compression-level: 6
 
@@ -280,9 +424,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Motorola-Official-Build-Logs
+          name: Motorola-DataIPA-Build-Logs
           path: |
             build.log
             defconfig.log
             config-difference.txt
+            ipa-integration.log
+            ipa-config.log
+            ipa-symbols.log
           if-no-files-found: warn
