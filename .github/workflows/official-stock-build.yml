@@ -106,7 +106,7 @@ jobs:
 
       - name: Verify Techpack integration
         run: |
-          set -o pipefail
+          set -euo pipefail
 
           cd kernel/msm-5.4
 
@@ -139,6 +139,7 @@ jobs:
               techpack/dataipa/config/dataipa_QGKI.conf
 
             echo "DataIPA integration verified"
+
           } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-integration.log"
 
       - name: Download official Clang
@@ -176,6 +177,7 @@ jobs:
           echo "LD=$CLANG/ld.lld" >> "$GITHUB_ENV"
 
           echo "CROSS_COMPILE=$GCC64/aarch64-linux-android-" >> "$GITHUB_ENV"
+
           echo "CROSS_COMPILE_ARM32=$GCC32/arm-eabi-" >> "$GITHUB_ENV"
 
           echo "CLANG_TRIPLE=aarch64-linux-gnu-" >> "$GITHUB_ENV"
@@ -202,9 +204,13 @@ jobs:
           cd kernel/msm-5.4
 
           test -f arch/arm64/configs/gki_defconfig
+
           test -f arch/arm64/configs/vendor/lahaina_GKI.config
+
           test -f arch/arm64/configs/vendor/lahaina_QGKI.config
+
           test -f arch/arm64/configs/vendor/ext_config/moto-lahaina.config
+
           test -f arch/arm64/configs/vendor/ext_config/moto-lahaina-dubai.config
 
           echo "All required Dubai fragments found"
@@ -255,7 +261,7 @@ jobs:
 
       - name: Verify IPA and QGKI configuration
         run: |
-          set -o pipefail
+          set -euo pipefail
 
           cd kernel/msm-5.4
 
@@ -295,7 +301,7 @@ jobs:
 
       - name: Compile stock kernel with DataIPA
         run: |
-          set -o pipefail
+          set -euo pipefail
 
           cd kernel/msm-5.4
 
@@ -315,49 +321,10 @@ jobs:
             Image modules \
             2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
-      - name: Verify compiled IPA GSI and RMNET drivers
-        run: |
-          set -o pipefail
+          test -s out/arch/arm64/boot/Image
+          test -s out/System.map
 
-          cd kernel/msm-5.4
-
-          {
-            echo "=== Compiled DataIPA objects ==="
-
-            find out/techpack/dataipa -type f \
-              \( -name '*.o' -o -name '*.a' -o -name '*.ko' \)
-
-            test -s out/techpack/dataipa/drivers/platform/msm/gsi/gsi.o
-
-            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa.o
-
-            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.o
-
-            echo "=== Built-in kernel symbols ==="
-
-            test -s out/System.map
-
-            grep -Ei 'gsi_init|msm_gsi_probe|ipa3_init|ipa3_probe|ipa3_plat_drv|rmnet_ipa' \
-              out/System.map || true
-
-            echo "=== Verify GSI symbols ==="
-
-            grep -Eq '[[:space:]](gsi_init|msm_gsi_probe)([.][^[:space:]]*)?$' \
-              out/System.map
-
-            echo "=== Verify IPA symbols ==="
-
-            grep -Eq '[[:space:]]ipa3_init_q6_smem([.][^[:space:]]*)?$' \
-              out/System.map
-
-            echo "=== Verify RMNET symbols ==="
-
-            grep -Eq '[[:space:]][^[:space:]]*rmnet_ipa[^[:space:]]*$' \
-              out/System.map
-
-            echo "IPA/GSI/RMNET object and symbol checks passed"
-
-          } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-symbols.log"
+          echo "Kernel compilation completed successfully"
 
       - name: Collect compiled files
         run: |
@@ -388,6 +355,7 @@ jobs:
           {
             echo "Kernel:"
             git rev-parse HEAD
+
             echo "DataIPA:"
             git -C techpack/dataipa rev-parse HEAD
           } > "$GITHUB_WORKSPACE/artifacts/source-commits.txt"
@@ -403,22 +371,87 @@ jobs:
           cp config-difference.txt artifacts/
           cp ipa-integration.log artifacts/
           cp ipa-config.log artifacts/
-          cp ipa-symbols.log artifacts/
 
-          sha256sum artifacts/Image \
-            > artifacts/sha256.txt
+          cd artifacts
 
-          ls -lh artifacts/
+          sha256sum Image > sha256.txt
+
+          ls -lh
 
           echo "Compiled modules:"
-          find artifacts/modules -name '*.ko' | wc -l
+          find modules -name '*.ko' | wc -l
+
+      - name: Verify compiled IPA GSI and RMNET drivers
+        run: |
+          set -euo pipefail
+
+          cd kernel/msm-5.4
+
+          {
+            echo "=== Compiled DataIPA objects ==="
+
+            find out/techpack/dataipa -type f \
+              \( -name '*.o' -o -name '*.a' -o -name '*.ko' \)
+
+            test -s out/techpack/dataipa/drivers/platform/msm/gsi/gsi.o
+
+            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa.o
+
+            test -s out/techpack/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.o
+
+            echo "All required driver objects found"
+
+            echo "=== Built-in kernel symbols ==="
+
+            test -s out/System.map
+
+            grep -Ei 'gsi_init|msm_gsi_probe|ipa3_init|ipa3_probe|ipa3_plat_drv|rmnet_ipa' \
+              out/System.map || true
+
+            echo "=== Verify GSI symbols ==="
+
+            if grep -E '[[:space:]](gsi_init|msm_gsi_probe)([.$][^[:space:]]*)?$' \
+              out/System.map; then
+              echo "GSI built-in symbol verification PASSED"
+            else
+              echo "::error::GSI built-in symbols not found"
+              exit 1
+            fi
+
+            echo "=== Verify IPA symbols ==="
+
+            if grep -E '[[:space:]]ipa3_init_q6_smem([.$][^[:space:]]*)?$' \
+              out/System.map; then
+              echo "IPA built-in symbol verification PASSED"
+            else
+              echo "::error::IPA built-in symbols not found"
+              exit 1
+            fi
+
+            echo "=== Verify RMNET symbols ==="
+
+            if grep -E '[[:space:]][^[:space:]]*rmnet_ipa[^[:space:]]*$' \
+              out/System.map; then
+              echo "RMNET built-in symbol verification PASSED"
+            else
+              echo "::error::RMNET built-in symbols not found"
+              exit 1
+            fi
+
+            echo "========================================"
+            echo "IPA/GSI/RMNET verification PASSED"
+            echo "========================================"
+
+          } 2>&1 | tee "$GITHUB_WORKSPACE/ipa-symbols.log"
 
       - name: Upload stock kernel with DataIPA
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Motorola-Dubai-Stock-Kernel-DataIPA
           path: artifacts/
           compression-level: 6
+          if-no-files-found: warn
 
       - name: Upload build logs
         if: always()
